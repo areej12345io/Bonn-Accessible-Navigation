@@ -1,0 +1,17 @@
+# Python temporary files
+__pycache__/
+*.py[cod]
+
+# Large elevation datasets (keep locally)
+Data/*.tif
+Data/*.tiff
+Data/*.aux.xml
+
+# Temporary and cache files
+cache/
+.venv/
+venv/
+
+# Environment and IDE files
+.env
+.idea/
