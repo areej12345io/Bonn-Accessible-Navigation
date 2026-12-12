@@ -1,0 +1,6 @@
+osmnx
+networkx
+numpy
+fastapi
+pydantic
+pyproj
