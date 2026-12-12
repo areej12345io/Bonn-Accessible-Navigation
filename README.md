@@ -380,5 +380,38 @@ Geospatial Engineering · GIS · Remote Sensing · Spatial Data Science · Locat
 - GitHub: [@areej12345io](https://github.com/areej12345io)
 - LinkedIn: [Areej Fatima](https://linkedin.com/in/areej-fatima-98aa4b219)
 
+
+
+---
+
+## 🖥️ Application Screenshots
+
+### 1. Bonn Accessible Navigation – Route Planning
+
+The interface displays the shortest route and alternative routes for walking and wheelchair navigation.
+
+![Bonn Accessible Navigation – Route Planning](screenshots/navigation-routes.png)
+
+### 2. Bonn Accessible Navigation – Application Interface
+
+![Bonn Accessible Navigation – Application Interface](screenshots/navigation-interface.png)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 ---
 
