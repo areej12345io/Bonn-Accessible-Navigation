@@ -1,4 +1,5 @@
 # ♿ Bonn Accessible Navigation
+
 ### GIS-Based Wheelchair Navigation and Road Network Analysis | Bonn, Germany
 
 <p align="center">
@@ -9,13 +10,13 @@
 
 ## 🌍 About the Project
 
-**Bonn Accessible Navigation** is a GIS-based location-aware navigation application developed as part of the *Location-Based Services* course at the University of Bonn, Germany.
+**Bonn Accessible Navigation** is a GIS-based, location-aware navigation application developed as part of the *Location-Based Services* course at the University of Bonn, Germany.
 
-The project explores how geospatial data, digital elevation models, road-network modelling, and graph-based algorithms can support wheelchair-oriented navigation in urban environments.
+The project explores how geospatial datasets, digital elevation models, road-network modelling, and graph-based algorithms can support wheelchair-oriented navigation in urban environments.
 
-Using a road-network graph of Bonn together with elevation information and a web-based interface, the application provides a foundation for analysing and exploring routes with accessibility considerations.
+Using a road-network graph of Bonn together with elevation information and a browser-based interface, the application provides a foundation for exploring routes with accessibility considerations.
 
-The main objective is to connect geospatial data processing with practical navigation functionality and demonstrate how GIS and software engineering can contribute to more inclusive urban mobility.
+The main objective is to connect geospatial data processing with practical navigation functionality and demonstrate how GIS, graph theory, and software engineering can contribute to more inclusive urban mobility.
 
 ## 🎯 Project Objectives
 
@@ -25,7 +26,7 @@ The main objective is to connect geospatial data processing with practical navig
 - Explore wheelchair-oriented route planning.
 - Process and manage geospatial information using Python.
 - Connect backend navigation functionality with a browser-based frontend.
-- Demonstrate the application of Location-Based Services to accessible mobility.
+- Apply Location-Based Services concepts to accessible urban mobility.
 
 ---
 
@@ -35,71 +36,71 @@ The main objective is to connect geospatial data processing with practical navig
 |---|---|
 | Road Network Modelling | Graph-based representation of the Bonn road network. |
 | Geospatial Data Management | Loading and managing road-network and elevation datasets. |
-| Navigation Backend | Python modules for graph handling, navigation and supporting operations. |
-| Accessibility-Oriented Navigation | Focus on wheelchair-related route planning considerations. |
-| Web Interface | Browser-based frontend developed using HTML, CSS and JavaScript. |
+| Navigation Backend | Python modules for graph handling, navigation, and supporting operations. |
+| Accessibility-Oriented Navigation | Focus on wheelchair-related route-planning considerations. |
+| Web Interface | Browser-based frontend developed using HTML, CSS, and JavaScript. |
 | Spatial Data Integration | Use of geographic datasets to support navigation analysis. |
 
 ---
 
 ## 🏗️ System Architecture
 
-The project follows a modular architecture that separates the geospatial data, navigation logic, and user interface.
+The project follows a modular architecture that separates geospatial data management, navigation logic, and the user interface.
 
 ```text
-              USER
-                |
-                v
-       WEB-BASED INTERFACE
-         HTML / CSS / JS
-                |
-                v
-        NAVIGATION BACKEND
-              Python
-                |
-        +-------+--------+
-        |                |
-        v                v
-   GRAPH HOLDER      NAVIGATION
-   Graph Loading     Route Logic
-        |                |
-        +-------+--------+
-                |
-                v
-       GEOSPATIAL DATA
-                |
-        +-------+--------+
-        |                |
-        v                v
-    ROAD NETWORK    ELEVATION DATA
-     GraphML           DGM1
+                    USER
+                      |
+                      v
+             WEB-BASED INTERFACE
+                HTML / CSS / JS
+                      |
+                      v
+              NAVIGATION BACKEND
+                    Python
+                      |
+             +--------+--------+
+             |                 |
+             v                 v
+        GRAPH HOLDER       NAVIGATION
+        Graph Loading      Route Logic
+             |                 |
+             +--------+--------+
+                      |
+                      v
+              GEOSPATIAL DATA
+                      |
+             +--------+--------+
+             |                 |
+             v                 v
+        ROAD NETWORK      ELEVATION DATA
+          GraphML             DGM1
 ```
 
 ### Backend Modules
 
-**1. GraphHolder.py**
+**1. `GraphHolder.py`**
 
-Responsible for the graph-related data management component, including handling the road-network graph.
+Handles graph-related data management, including the road-network graph and graph-loading operations.
 
-**2. PathRquest.py**
+**2. `PathRquest.py`**
 
-Contains path-request-related functionality within the navigation workflow.
+Defines the structure of path requests using Pydantic's `BaseModel`.
 
-**3. Navigation.py**
+**3. `Navigation.py`**
 
-Implements the navigation service logic and supports route-related operations.
+Contains the navigation service logic and graph-based route-related operations.
 
-**4. Util.py**
+**4. `Util.py`**
 
-Provides supporting utility functionality used by the backend.
+Provides supporting utility functions used by the navigation and geospatial processing modules, including coordinate transformation functionality.
 
-**5. main.py**
+**5. `main.py`**
 
-The main Python application entry point.
+Contains the FastAPI application and connects the backend navigation modules with the API interface.
 
 ### Frontend
 
-The frontend is organised into:
+The frontend is organised into the following files:
 
 - `index.html` – Main web interface.
 - `styles.css` – Interface styling.
@@ -111,34 +112,65 @@ The frontend is organised into:
 
 ## 🧰 Technology Stack
 
-### Programming Languages
+### Programming Languages and Web Technologies
 
 | Technology | Application |
 |---|---|
-| Python | Backend development and geospatial processing |
-| JavaScript | Frontend interaction and application functionality |
-| HTML5 | Web application structure |
-| CSS3 | User interface styling |
+| Python | Backend development, graph processing, and geospatial operations. |
+| JavaScript | Frontend interaction and application functionality. |
+| HTML5 | Web application structure. |
+| CSS3 | User interface styling. |
+
+### Python Libraries
+
+The following libraries are referenced directly in the project source code.
+
+| Library | Application | Source Modules |
+|---|---|---|
+| [OSMnx](https://osmnx.readthedocs.io/) | Street-network and geospatial graph operations. | `GraphHolder.py`, `Util.py`, `test.py` |
+| [NetworkX](https://networkx.org/) | Graph representation and network analysis. | `GraphHolder.py`, `Navigation.py`, `Util.py` |
+| [NumPy](https://numpy.org/) | Numerical computation and array operations. | `GraphHolder.py`, `Navigation.py`, `Util.py` |
+| [FastAPI](https://fastapi.tiangolo.com/) | Backend API development and HTTP request handling. | `main.py` |
+| [Pydantic](https://docs.pydantic.dev/) | Structured data models and path-request validation. | `PathRquest.py` |
+| [PyProj](https://pyproj4.github.io/pyproj/stable/) | Coordinate transformations and spatial reference handling. | `Util.py`, `test.py` |
+| [Rasterio](https://rasterio.readthedocs.io/) | Raster data access in the test module. | `test.py` |
+
+### Python Standard Library
+
+The project also uses built-in Python modules:
+
+- `os` – File and operating-system operations.
+- `pickle` – Serialisation and loading of Python objects.
+- `copy` – Object copying operations.
+
+These modules are included with Python and do not require separate installation.
 
 ### Geospatial Data and Formats
 
 | Technology / Format | Application |
 |---|---|
-| GraphML | Road-network graph representation |
-| GeoTIFF | Digital elevation model data |
-| CSV | Dataset metadata |
-| EPSG:25832 | Projected coordinate reference system (ETRS89 / UTM zone 32N) |
-| Pickle | Serialisation of the prepared wheelchair graph |
+| GraphML | Road-network graph representation. |
+| GeoTIFF | Digital elevation model data. |
+| CSV | Dataset metadata. |
+| EPSG:25832 | Projected coordinate reference system (ETRS89 / UTM zone 32N). |
+| Pickle | Serialisation of the prepared wheelchair graph. |
 
 ### Development and Version Control
 
 - Git
 - GitHub
-- Git LFS
-- Python development environment
+- Git Large File Storage (Git LFS)
+- Python virtual environments
 - Browser-based application interface
 
-*The exact Python package dependencies and versions should be documented in `requirements.txt` after verification against the source code.*
+### Frontend Technologies
+
+The current frontend uses standard web technologies:
+
+- HTML5
+- CSS3
+- JavaScript
+- SVG graphics
 
 ---
 
@@ -150,7 +182,7 @@ The application works with geographic information covering Bonn and its surround
 
 **File:** `Bonn.graphml`
 
-The road network is represented in GraphML format, allowing the network structure and associated attributes to be stored and processed as a graph.
+The road network is represented in GraphML format, allowing network structure and associated attributes to be stored and processed as a graph.
 
 This dataset forms the basis for graph-based navigation and route analysis.
 
@@ -163,7 +195,7 @@ The project includes Digital Terrain Model data from North Rhine-Westphalia.
 | Bonn elevation data | `dgm_Bonn.tif` |
 | Additional elevation tile | `dgm1_05315000_Koeln.tif` |
 
-The elevation data provides terrain information that can support the investigation of topographic conditions relevant to accessible mobility.
+Elevation information provides terrain data that can support the investigation of topographic conditions relevant to accessible mobility.
 
 **Dataset information:**
 
@@ -208,10 +240,13 @@ Bonn-Accessible-Navigation/
 ├── bonn_wheelchair_graph.pkl
 ├── main.py
 ├── test.py
+├── requirements.txt
 ├── .gitignore
 ├── .gitattributes
 └── README.md
 ```
+
+**Note:** The large elevation GeoTIFF files are excluded from the Git repository and remain local. The GraphML road-network file is managed using Git LFS.
 
 ---
 
@@ -261,15 +296,21 @@ source venv/bin/activate
 
 ### 4. Install Dependencies
 
-Install the Python packages required by the source code.
+Install the Python packages listed in the requirements file:
 
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-*A `requirements.txt` file will be provided after the dependencies are verified.*
+### 5. Prepare the Elevation Data
 
-### 5. Run the Application
+The elevation GeoTIFF files are not included in the repository.
+
+Download the required DGM1 data from [Open Geodata NRW](https://www.opengeodata.nrw.de/produkte/geobasis/dgm/dgm1/) and place the relevant files in the `Data/` directory.
+
+### 6. Run the Application
+
+The main backend file is:
 
 ```bash
 python main.py
@@ -298,14 +339,15 @@ This approach keeps the repository manageable while preserving the original data
 
 ## 🔬 Technical Focus
 
-This project brings together several important areas of geospatial engineering:
+This project brings together several important areas of geospatial engineering and software development:
 
 - **Graph Theory:** Representing and analysing transportation networks.
 - **Location-Based Services:** Using geographic information for navigation applications.
 - **Geospatial Data Processing:** Working with road-network and elevation datasets.
 - **Urban Accessibility:** Exploring navigation requirements for wheelchair users.
+- **Network Analysis:** Using graph-based data structures and operations for route-related analysis.
 - **Software Engineering:** Building a modular Python backend and browser-based frontend.
-- **Spatial Information Management:** Organising, processing and integrating geographic datasets.
+- **Spatial Information Management:** Organising, processing, and integrating geographic datasets.
 
 ---
 
@@ -320,7 +362,7 @@ Potential improvements include:
 - Improved interactive map visualisation.
 - Real-time location integration.
 - Expanded accessibility information for urban mobility.
-- Automated testing and dependency management.
+- Automated testing and improved dependency management.
 
 ---
 
