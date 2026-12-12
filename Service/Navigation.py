@@ -1,11 +1,28 @@
 import networkx as nx
 import numpy as np
+import os
+import time
+import traceback
+
+import copy
 from Holder.GraphHolder import GraphHolder
 from Service.Util import *
-import os
-import copy
 
+def _bbox_subgraph(graph, lat1, lon1, lat2, lon2, buffer_ratio=0.3, min_buffer=0.003):
+    min_lat, max_lat = sorted([lat1, lat2])
+    min_lon, max_lon = sorted([lon1, lon2])
 
+    lat_buf = max((max_lat - min_lat) * buffer_ratio, min_buffer)
+    lon_buf = max((max_lon - min_lon) * buffer_ratio, min_buffer)
+
+    min_lat, max_lat = min_lat - lat_buf, max_lat + lat_buf
+    min_lon, max_lon = min_lon - lon_buf, max_lon + lon_buf
+
+    nodes_in_bbox = [
+        n for n, d in graph.nodes(data=True)
+        if min_lat <= d.get("y", 0) <= max_lat and min_lon <= d.get("x", 0) <= max_lon
+    ]
+    return graph.subgraph(nodes_in_bbox).copy()
 # -----------------------------
 # INTERNAL SHORTEST PATH
 # -----------------------------
@@ -14,138 +31,330 @@ def _shortest_path(graph, lat1, lon1, lat2, lon2, weight="weight"):
         source = findClosestNode(lat1, lon1, graph)
         target = findClosestNode(lat2, lon2, graph)
 
+        print(f"[DEBUG] Source = {source}")
+        print(f"[DEBUG] Target = {target}")
         print(f"\n[DEBUG] Source node: {source}")
         print(f"[DEBUG] Target node: {target}")
-        print(f"[DEBUG] Graph nodes: {len(graph.nodes)} edges: {len(graph.edges)}")
-        print(f"[DEBUG] Using weight: {weight}")
+        print(f"[DEBUG] Graph has {len(graph.nodes)} nodes and {len(graph.edges)} edges")
 
-        # ✅ FIX 1: ensure weight exists (IMPORTANT FOR FRONTEND CONSISTENCY)
-        for u, v, k, d in graph.edges(keys=True, data=True):
-            if weight not in d:
-                d[weight] = d.get("length", 1.0)
+        if source == target:
+            node_lat = graph.nodes[source]['y']
+            node_lon = graph.nodes[source]['x']
+            raise Exception(
+                f"Source and target snapped to same node {source} "
+                f"at ({node_lat:.4f}, {node_lon:.4f})"
+            )
 
-        if not nx.has_path(graph, source, target):
-            print("[ERROR] No path exists between source and target")
-            return []
+        print(f"[DEBUG] Using weight attribute: {weight}")
 
         path = nx.dijkstra_path(graph, source, target, weight=weight)
-
-        result = pathsToCoordinates(graph, [path], weight)
-
-        if not result:
-            print("[WARN] Path computed but conversion failed")
-
-        return result
+        return pathsToCoordinates(graph, [path], weight)
 
     except Exception as e:
-        print(f"[ERROR] shortest_path failed: {e}")
-        return []
+        raise e
 
 
 # -----------------------------
 # ALTERNATIVE PATHS
 # -----------------------------
-def _alternative_paths(graph, lat1, lon1, lat2, lon2,
-                       weight, via_path_cutoff=1.6, max_alternatives=3):
-
+def _alternative_paths(
+    graph, lat1, lon1, lat2, lon2,
+    weight,
+    opt_path=None,
+    opt_length=None,
+    alpha=0.25,
+    gamma=0.4,
+    epsilon=0.8,
+    max_alternatives=3,
+    use_speedup=True
+):
     try:
-        source = findClosestNode(lat1, lon1, graph)
-        target = findClosestNode(lat2, lon2, graph)
 
-        if not nx.has_path(graph, source, target):
-            print("[WARN] No path exists")
-            return []
+        search_graph = graph
 
-        sp_nodes = nx.dijkstra_path(graph, source, target, weight=weight)
-        sp_length = nx.dijkstra_path_length(graph, source, target, weight=weight)
+        if use_speedup:
+            candidate_graph = _bbox_subgraph(graph, lat1, lon1, lat2, lon2)
+            src_check = findClosestNode(lat1, lon1, candidate_graph)
+            tgt_check = findClosestNode(lat2, lon2, candidate_graph)
+            if nx.has_path(candidate_graph, src_check, tgt_check):
+                search_graph = candidate_graph
 
-        if sp_length <= 0 or np.isnan(sp_length):
-            print("[WARN] Invalid shortest path length")
-            return []
+        source = findClosestNode(lat1, lon1, search_graph)
+        target = findClosestNode(lat2, lon2, search_graph)
 
-        sp_set = set(sp_nodes)
+        # -------------------------------------------------
+        # Calculate optimal path
+        # -------------------------------------------------
+        
+        if opt_path is None:
+            opt_path = nx.dijkstra_path(
+                search_graph,
+                source,
+                target,
+                weight=weight
+            )
+
+        if opt_length is None:
+            opt_length = nx.dijkstra_path_length(
+                search_graph,
+                source,
+                target,
+                weight=weight
+            )
+
+        # Maximum allowed alternative length
+        cutoff = (1 + epsilon) * opt_length
+
+        # -------------------------------------------------
+        # Dijkstra from source
+        # -------------------------------------------------
+
+        dist_s, paths_s = nx.single_source_dijkstra(
+            search_graph,
+            source,
+            cutoff=cutoff,
+            weight=weight
+        )
+
+        # -------------------------------------------------
+        # Dijkstra from target
+        # -------------------------------------------------
+
+        reverse_graph = search_graph.reverse(copy=True)
+
+        dist_t, paths_t = nx.single_source_dijkstra(
+            reverse_graph,
+            target,
+            cutoff=cutoff,
+            weight=weight
+        )
+
+        # -------------------------------------------------
+        # Generate candidate via nodes
+        # -------------------------------------------------
+
         candidates = []
 
-        nodes_to_try = list(sp_nodes)
+        common_nodes = (
+            set(dist_s.keys()) &
+            set(dist_t.keys())
+        )
 
-        for n in sp_nodes:
-            for neighbor in graph.neighbors(n):
-                if neighbor not in nodes_to_try:
-                    nodes_to_try.append(neighbor)
+        for v in common_nodes:
 
-        nodes_to_try = list(dict.fromkeys(nodes_to_try))
-
-        # ✅ FIX 2: prevent backend overload (important for stability)
-        nodes_to_try = nodes_to_try[:1000]
-
-        print(f"[ALT DEBUG] shortest path nodes = {len(sp_nodes)}")
-        print(f"[ALT DEBUG] candidate nodes = {len(nodes_to_try)}")
-
-        for node in nodes_to_try:
-
-            if node in (source, target) or node in sp_set:
+            if v in (source, target):
                 continue
 
-            try:
-                path_a = nx.dijkstra_path(graph, source, node, weight=weight)
-                path_b = nx.dijkstra_path(graph, node, target, weight=weight)
+            candidate_length = (
+                dist_s[v] +
+                dist_t[v]
+            )
 
-                full_path = path_a + path_b[1:]
+            if candidate_length <= cutoff:
+                candidates.append(
+                    (
+                        candidate_length,
+                        v
+                    )
+                )
 
-                if len(full_path) < 2:
-                    continue
+        # Randomize similar cost candidates
+        np.random.shuffle(candidates)
 
-                total_length = 0.0
+        # Prefer shorter routes
+        candidates.sort(
+            key=lambda x: x[0]
+        )
 
-                for u, v in zip(full_path[:-1], full_path[1:]):
-                    edge_data = graph.get_edge_data(u, v)
-                    if edge_data:
-                        for _, d in edge_data.items():
-                            total_length += d.get("length", 0.0)
-                            break
+        # Keep enough candidates but avoid huge computation
+        candidates = candidates[:2000]
+# -------------------------------------------------
+        # Optimal path edges
+        # -------------------------------------------------
 
-                stretch = total_length / sp_length
+        opt_edges = set(
+            (
+                opt_path[i],
+                opt_path[i + 1]
+            )
+            for i in range(len(opt_path) - 1)
+        )
 
-                # KEEP YOUR LOGIC BUT FIX STABILITY
-                if stretch > via_path_cutoff * 2.0:
-                    continue
+        T = alpha * opt_length
 
-                overlap = len(set(full_path) & sp_set)
+        alternatives = []
+        accepted_edge_sets = []
+        accepted_via_info = []
 
-                if len(sp_set) == 0:
-                    continue
+        # -------------------------------------------------
+        # Evaluate candidate via nodes
+        # -------------------------------------------------
 
-                overlap_ratio = overlap / len(sp_set)
+        for _, via_node in candidates:
 
-                if overlap_ratio > 0.85:
-                    continue
+            # Source -> via node
+            path_source_via = paths_s[via_node]
 
-                candidates.append((full_path, total_length, stretch, overlap))
-
-            except nx.NetworkXNoPath:
+            # Via node -> target
+            # (reuse the reverse-Dijkstra result instead of recomputing
+            # a fresh Dijkstra run for every single candidate)
+            if via_node not in paths_t:
                 continue
 
-        print(f"[ALT DEBUG] alternatives found = {len(candidates)}")
+            path_via_target = list(reversed(paths_t[via_node]))
 
-        candidates.sort(key=lambda x: (x[2], x[3]))
-        best_paths = [c[0] for c in candidates[:max_alternatives]]
+            # Combine both parts
+            full_path = (
+                path_source_via +
+                path_via_target[1:]
+            )
 
-        if not best_paths:
-            print("[ALT FALLBACK] returning shortest path only")
-            return pathsToCoordinates(graph, [sp_nodes], weight)
+            # -------------------------------------------------
+            # Calculate route length safely
+            # -------------------------------------------------
 
-        return pathsToCoordinates(graph, best_paths, weight)
+            path_length = 0.0
 
-    except Exception as e:
-        print(f"[ERROR] Alternative path failed: {e}")
-        return []
+            for u, v in zip(
+                full_path[:-1],
+                full_path[1:]
+            ):
 
+                edge_data = search_graph.get_edge_data(u, v)
+
+                if edge_data is None:
+                    continue
+
+                key = list(edge_data.keys())[0]
+
+                path_length += edge_data[key].get(
+                    weight,
+                    edge_data[key].get(
+                        "length",
+                        0.0
+                    )
+                )
+
+            # UBS constraint
+
+            if path_length > cutoff:
+                continue
+
+            # -------------------------------------------------
+            # Constraint: Local optimality (α)
+            # -------------------------------------------------
+
+            locally_dominated = False
+
+            for accepted_via, accepted_len in accepted_via_info:
+
+                if (abs(dist_s[via_node] - dist_s[accepted_via]) <= T and
+                        abs(dist_t[via_node] - dist_t[accepted_via]) <= T and
+                        accepted_len <= path_length):
+                    locally_dominated = True
+                    break
+
+            if locally_dominated:
+                continue
+
+            # -------------------------------------------------
+            # Convert path to edges
+            # -------------------------------------------------
+
+            alt_edges = set(
+                (
+                    full_path[i],
+                    full_path[i + 1]
+                )
+                for i in range(len(full_path) - 1)
+            )
+
+            # -------------------------------------------------
+            # Constraint 1:
+            # Limited sharing
+            # -------------------------------------------------
+
+            shared_with_optimal = (
+                len(alt_edges & opt_edges)
+                /
+                max(len(opt_edges), 1)
+            )
+
+            if shared_with_optimal > gamma:
+                continue
+
+            # -------------------------------------------------
+            # Constraint 2:
+            # Alternatives should differ from each other
+            # -------------------------------------------------
+
+            too_similar = False
+
+            for previous_edges in accepted_edge_sets:
+
+                overlap = (
+                    len(alt_edges & previous_edges)
+                    /
+                    max(len(previous_edges), 1)
+                )
+
+                if overlap > 0.85:
+                    too_similar = True
+                    break
+
+            if too_similar:
+                continue
+
+            # -------------------------------------------------
+            # Accept alternative
+            # -------------------------------------------------
+
+            alternatives.append(full_path)
+            accepted_edge_sets.append(alt_edges)
+            accepted_via_info.append((via_node, path_length))
+
+            if len(alternatives) >= max_alternatives:
+                break
+
+        print("Generated alternative paths:", len(alternatives))
+
+        if len(alternatives) == 0:
+            alternatives.append(opt_path)
+
+        return pathsToCoordinates(
+            graph,
+            alternatives,
+            weight
+        )
+
+    except Exception:
+        print("\n========== ALTERNATIVE PATH ERROR ==========")
+        traceback.print_exc()
+        print("============================================\n")
+        raise
 
 # -----------------------------
 # WALKING SHORTEST PATH
 # -----------------------------
 def shortest_path_by_walking(request):
+
+    # Normal pedestrian graph
     graph = GraphHolder.get_graph()
+
+    print("WALKING MODE -> using length")
+
+
+    # DEBUG: Check edge attributes
+    try:
+        u, v, k = list(graph.edges(keys=True))[0]
+
+        print("\n===== WALKING GRAPH SAMPLE =====")
+        print(graph[u][v][k])
+        print("===============================\n")
+
+    except Exception as e:
+        print("[DEBUG] Could not print walking edge:", e)
+
 
     return _shortest_path(
         graph,
@@ -153,7 +362,7 @@ def shortest_path_by_walking(request):
         request.lon1,
         request.lat2,
         request.lon2,
-        weight="weight"
+        weight="length"      # Distance only (NOT weighted)
     )
 
 
@@ -161,16 +370,94 @@ def shortest_path_by_walking(request):
 # WHEELCHAIR SHORTEST PATH
 # -----------------------------
 def shortest_path_by_wheelchair(request):
-    graph = GraphHolder.get_graph()
 
-    alpha = request.alpha or 0.5
-    distance_weight = request.distance_weight or 1.0
+    # Wheelchair accessible graph
+    graph = GraphHolder.get_wheelchair_graph()
 
-    # FIX 3: use copy() instead of deepcopy (performance + stability)
-    graph_copy = graph.copy()
+    print("WHEELCHAIR MODE -> creating weighted graph")
 
-    updateGraphWeights(graph_copy, distance_weight, alpha)
+    # -----------------------------
+    # DEBUG
+    # -----------------------------
+    print("\n===== WHEELCHAIR GRAPH CHECK =====")
+    print("Nodes:", len(graph.nodes))
+    print("Edges:", len(graph.edges))
 
+    source = findClosestNode(
+        request.lat1,
+        request.lon1,
+        graph
+    )
+
+    target = findClosestNode(
+        request.lat2,
+        request.lon2,
+        graph
+    )
+
+    print("Source:", source)
+    print("Target:", target)
+
+    print(
+        "Path exists before weights:",
+        nx.has_path(
+            graph,
+            source,
+            target
+        )
+    )
+
+    print("===============================\n")
+    # -----------------------------
+
+
+    alpha = getattr(
+        request,
+        "alpha",
+        0.5
+    )
+
+    distance_weight = getattr(
+        request,
+        "distance_weight",
+        1.0
+    )
+
+
+    # Default values
+    if alpha is None:
+        alpha = 0.5
+
+
+    # Avoid zero distance contribution
+    if distance_weight is None or distance_weight <= 0:
+        distance_weight = 1.0
+
+
+    # Copy graph before modifying weights
+    graph_copy = copy.deepcopy(graph)
+
+
+    # Add wheelchair cost function
+    from Service.Util import updateGraphWeights
+
+    updateGraphWeights(
+        graph_copy,
+        distance_weight,
+        alpha
+    )
+
+
+    print(
+        "Wheelchair weights updated:",
+        "distance_weight=",
+        distance_weight,
+        "alpha=",
+        alpha
+    )
+
+
+    # Weighted shortest path
     return _shortest_path(
         graph_copy,
         request.lat1,
@@ -179,60 +466,202 @@ def shortest_path_by_wheelchair(request):
         request.lon2,
         weight="weight"
     )
+# =====================================================
+# TASK (e)
+# Alternative Routes - Abraham et al. (2013)
+# =====================================================
 
 
 # -----------------------------
-# ALTERNATIVE WALKING
+# WALKING ALTERNATIVES
 # -----------------------------
-def alternative_paths_by_walking(request, via_path_cutoff=None):
-    via_path_cutoff = getattr(request, "gamma", None) or 1.6
+# -----------------------------
+# WALKING ALTERNATIVES
+# -----------------------------
+def alternative_paths_by_walking(request):
+
+    # Full pedestrian network
     graph = GraphHolder.get_graph()
 
-    return _alternative_paths(
+
+    source = findClosestNode(
+        request.lat1,
+        request.lon1,
+        graph
+    )
+
+    target = findClosestNode(
+        request.lat2,
+        request.lon2,
+        graph
+    )
+
+
+    # Optimal walking path (distance only)
+    opt_path = nx.dijkstra_path(
         graph,
+        source,
+        target,
+        weight="length"
+    )
+
+
+    opt_length = nx.dijkstra_path_length(
+        graph,
+        source,
+        target,
+        weight="length"
+    )
+
+
+    epsilon = getattr(request, "epsilon", 0.5)
+    gamma = getattr(request, "gamma", 0.98)
+    alpha_alt = getattr(request, "alpha_alt", 0.25)
+    use_speedup = getattr(request, "use_speedup", True)
+
+
+    start_time = time.time()
+
+    result = _alternative_paths(
+        graph,
+
         request.lat1,
         request.lon1,
         request.lat2,
         request.lon2,
-        weight="weight",
-        via_path_cutoff=via_path_cutoff
+
+        weight="length",     # Walking = distance only
+
+        opt_path=opt_path,
+        opt_length=opt_length,
+
+        alpha=alpha_alt,
+        gamma=gamma,
+        epsilon=epsilon,
+
+        max_alternatives=3,
+        use_speedup=use_speedup
     )
 
+    elapsed = time.time() - start_time
+    print(f"[TIMING] WALKING alternative_paths took {elapsed:.3f}s (use_speedup={use_speedup})")
+
+    return result
+
 
 # -----------------------------
-# ALTERNATIVE WHEELCHAIR
+# WHEELCHAIR ALTERNATIVES
 # -----------------------------
-def alternative_paths_by_wheelchair(request, via_path_cutoff=None):
-    via_path_cutoff = getattr(request, "gamma", None) or 1.6
+def alternative_paths_by_wheelchair(request):
+
+    # Wheelchair graph
     graph = GraphHolder.get_graph()
 
-    alpha = request.alpha or 0.5
-    distance_weight = request.distance_weight or 1.0
 
-    graph_copy = graph.copy()
+    alpha = getattr(request, "alpha", 0.5)
 
-    for u, v, k, d in graph_copy.edges(keys=True, data=True):
-        base = d.get("length", 1.0)
-        slope = d.get("slope", 0.0)
+    distance_weight = getattr(
+        request,
+        "distance_weight",
+        1.0
+    )
 
-        w = (base * distance_weight) + (slope * alpha * base)
 
-        d["weight"] = 0.0 if np.isnan(w) else w
+    if distance_weight is None:
+        distance_weight = 1.0
 
-    return _alternative_paths(
+
+    if alpha is None:
+        alpha = 0.5
+
+
+    epsilon = getattr(request, "epsilon", 0.5)
+    gamma = getattr(request, "gamma", 0.98)
+    alpha_alt = getattr(request, "alpha_alt", 0.25)
+    use_speedup = getattr(request, "use_speedup", True)
+
+
+    # Copy graph before adding wheelchair weights
+    graph_copy = copy.deepcopy(graph)
+
+
+    from Service.Util import updateGraphWeights
+
+
+    updateGraphWeights(
         graph_copy,
+        distance_weight,
+        alpha
+    )
+
+
+    source = findClosestNode(
+        request.lat1,
+        request.lon1,
+        graph_copy
+    )
+
+
+    target = findClosestNode(
+        request.lat2,
+        request.lon2,
+        graph_copy
+    )
+
+
+    # Optimal wheelchair path (weighted)
+    opt_path = nx.dijkstra_path(
+        graph_copy,
+        source,
+        target,
+        weight="weight"
+    )
+
+
+    opt_length = nx.dijkstra_path_length(
+        graph_copy,
+        source,
+        target,
+        weight="weight"
+    )
+
+
+    start_time = time.time()
+
+    result = _alternative_paths(
+        graph_copy,
+
         request.lat1,
         request.lon1,
         request.lat2,
         request.lon2,
-        weight="weight",
-        via_path_cutoff=via_path_cutoff
+
+        weight="weight",     # Wheelchair = slope + distance cost
+
+        opt_path=opt_path,
+        opt_length=opt_length,
+
+        alpha=alpha_alt,
+        gamma=gamma,
+        epsilon=epsilon,
+
+        max_alternatives=3,
+        use_speedup=use_speedup
     )
 
+    elapsed = time.time() - start_time
+    print(f"[TIMING] WHEELCHAIR alternative_paths took {elapsed:.3f}s (use_speedup={use_speedup})")
 
+    return result
 # -----------------------------
-# DEBUG
+# DEBUG RUN
 # -----------------------------
 if __name__ == "__main__":
+
     os.chdir("../")
-    GraphHolder.get_graph()
+
+    print("Loading walking graph...")
+    GraphHolder.get_walking_graph()
+
+    print("Loading wheelchair graph...")
+    GraphHolder.get_wheelchair_graph()

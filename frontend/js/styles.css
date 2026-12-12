@@ -2,7 +2,8 @@
     position: absolute;
     display: flex;
     flex-direction: column;
-    top: 0;
+    top: 120px;
+    right: 0;
     width: 30%;
 }
 .slidecontainer {
@@ -34,6 +35,8 @@
     pointer-events: none;
     display: flex;
     align-items: center;
+    flex-wrap: nowrap;
+    gap: 10px;
 }
 
 .switch,
@@ -55,6 +58,7 @@ but modified a bit to reflect changed HTML structure */
     display: inline-block;
     width: 60px;
     height: 34px;
+    flex-shrink: 0;
 }
 
 .slider {
@@ -104,32 +108,42 @@ input:checked + .label .slider:before {
 }
 
 /* styling to make it look like your screenshot */
-
+/* text is white now since the toggle sits on a dark blue gradient card */
 .left, .right {
-    margin: 0 .5em;
+    margin: 0;
     font-weight: bold;
     text-transform: uppercase;
     font-family: sans-serif;
-    font-size: 20px;
+    font-size: 14px;
+    color: #ffffff;
+    white-space: nowrap;
 }
+
 #legend-container {
     position: absolute;
-    bottom: 20px; /* Sol alta sabitlenmesi için */
-    left: 20px; /* Sol kenara yakın tut */
-    background: rgba(255, 255, 255, 0.9);
-    padding: 10px;
+    bottom: 20px;
+    left: 20px;
+    background: linear-gradient(
+    135deg,
+    rgba(26, 26, 46, 0.8) 0%,
+    rgba(15, 77, 158, 0.8) 50%,
+    rgba(3, 82, 128, 0.8) 100%
+);
+    color: #ffffff;
+    padding: 10px 14px;
     border-radius: 8px;
-    box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.2);
+    box-shadow: 0px 4px 12px rgba(0, 0, 0, 0.35);
     font-family: Arial, sans-serif;
     font-size: 14px;
     z-index: 1000;
-    max-width: 400px; /* Boyutu sabit tut */
+    max-width: 400px;
 }
 
 #legend-container h3 {
     margin: 0;
     font-size: 16px;
     font-weight: bold;
+    color: #ffffff;
 }
 
 #legend-list {
@@ -149,17 +163,6 @@ input:checked + .label .slider:before {
     margin-right: 10px;
 }
 
-.legend-item {
-    display: flex;
-    align-items: center;
-    margin: 5px 0;
-}
-
-.legend-item img {
-    width: 20px;
-    height: 20px;
-    margin-right: 10px;
-}
 .datetime-container {
     margin-top: 10px;
     display: flex;
@@ -181,11 +184,12 @@ input:checked + .label .slider:before {
     font-size: 14px;
     cursor: pointer;
 }
+
 /* Legend içindeki ok butonları için stil */
 #altPathNavigation {
     position: absolute;
-    bottom: 5px;   /* legend kutusunun üst kısmına yakın */
-    right: 1px; /* legend kutusunun sağ kısmına yakın */
+    bottom: 5px;
+    right: 1px;
     display: block;
     gap: 5px;
 }
@@ -199,33 +203,21 @@ input:checked + .label .slider:before {
     color: #0a55a1;
 }
 
-/* Hover efekti */
 .nav-button:hover {
     color: #2196f3;
 }
 
 .boxRight {
-        display: flex;
-        justify-content: flex-end; /* Resmi en sağa yapıştırır */
-        align-items: center;
-    }
-
-    #logo {
-        max-height: 50px;
-        margin-left: auto; /* Otomatik olarak sola boşluk bırakır ve sağa yaslanır */
-    }
-
-
-/* ------------------*/
-.slider-input {
-    min-width: 100%;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
 }
 
-.inputWrapper {
-    text-align: center;
-    font-weight: 800;
-    font-size: 18px;
+#logo {
+    max-height: 42px;
+    filter: brightness(1) invert(1);
 }
+
 @media screen and (max-width: 600px) {
     .slidecontainer {
         flex-direction: column;
@@ -236,10 +228,20 @@ input:checked + .label .slider:before {
     .weightsButton {
         width: 100%;
     }
-  }
+    .toggleSidebar {
+        left: 10px;
+        top: 80px;
+    }
+    .toggleCard {
+        padding: 6px 10px;
+    }
+    .left, .right {
+        font-size: 12px;
+    }
+}
 
 .slider-input {
-    width: calc(18% - 10px); /* Slayderları yan yana sığacak genişlikte ayarlayın */
+    width: calc(18% - 10px);
     -webkit-appearance: none;
     height: 8px;
     background: #d3d3d3;
@@ -265,7 +267,6 @@ input:checked + .label .slider:before {
     opacity: 1;
 }
 
-
 .slider-input::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
@@ -288,6 +289,7 @@ input:checked + .label .slider:before {
     background-size: cover;
     cursor: pointer;
 }
+
 /* Style for the loading indicator */
 .loading-indicator {
     width: 20px;
@@ -299,14 +301,150 @@ input:checked + .label .slider:before {
     margin-left: 10px;
 }
 
-/* Loader animation */
 @keyframes spin {
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
 }
 
-/* Disabled Button Style */
 button:disabled {
     background-color: #cccccc;
     cursor: not-allowed;
+}
+
+/* ===== Moved here from index.html inline <style> block ===== */
+html,
+body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+}
+
+/* ===== Header ===== */
+.wrapper {
+    background: linear-gradient(90deg, #062c4f 0%, #0a55a1 55%, #2196f3 100%);
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    padding: 14px 20px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+}
+
+.box {
+    display: flex;
+    align-items: center;
+}
+
+.boxLeft {
+    font-family: Calibri, Arial, sans-serif;
+}
+
+.boxCenter {
+    justify-self: center;
+    text-align: center;
+}
+
+.boxCenter b {
+    color: #ffffff;
+    letter-spacing: 0.5px;
+    font-size: 18px;
+}
+
+.boxRight {
+    justify-self: end;
+}
+
+.container {
+    height: calc(100% - 68px);
+    width: 100%;
+    position: relative;
+}
+
+.map {
+    height: 100%;
+    width: 100%;
+}
+
+/* ===== Left vertical toggle sidebar ===== */
+.toggleSidebar {
+    position: absolute;
+    top: 90px;
+    left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    z-index: 1000;
+}
+
+.toggleCard {
+    background: linear-gradient(135deg, #062c4f 0%, #0a55a1 55%, #2196f3 100%);
+    border-radius: 10px;
+    padding: 10px 18px;
+    width: fit-content;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.buttons {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    right: 20px;
+    top: 20px;
+    background: transparent;
+}
+
+.buttons button {
+    background: linear-gradient(135deg, #062c4f 0%, #0a55a1 55%, #2196f3 100%);
+    color: #ffffff;
+    font-weight: 800;
+    cursor: pointer;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+    margin-bottom: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.buttons button:hover {
+    background: linear-gradient(135deg, #0a55a1 0%, #2196f3 100%);
+}
+
+#formSection {
+    background: linear-gradient(135deg, #062c4f 0%, #0a55a1 55%, #2196f3 100%);
+    border-radius: 10px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+#formSection form {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+}
+
+.buttons label {
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 13px;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+}
+
+.buttons input[type="text"] {
+    background-color: #ffffff;
+    color: #0a55a1;
+    font-weight: 600;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+}
+
+#formSection form button {
+    align-self: flex-start;
+    background: #ffffff;
+    color: #0a55a1;
+}
+
+#formSection form button:hover {
+    background: #eaf3fc;
 }

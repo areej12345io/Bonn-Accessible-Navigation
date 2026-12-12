@@ -1,192 +1,188 @@
 import osmnx as ox
-import networkx as nx
-import numpy as np
 from pyproj import Transformer
-
 from Holder.GraphHolder import GraphHolder
+import math
 
-# -----------------------------
-# TRANSFORMER (lat/lon → Web Mercator)
-# -----------------------------
 latlontoxy = Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True)
 
-
-# -----------------------------
-# FIND CLOSEST NODE
-# -----------------------------
-def findClosestNode(lat, lon, G):
-    return ox.distance.nearest_nodes(G, lon, lat)
+# Must match MAX_SLOPE used in GraphHolder when filtering out steep edges
+MAX_SLOPE = 0.0833  # 8.33% (ADA standard 1:12)
 
 
-# -----------------------------
-# PATHS TO FRONTEND FORMAT
-# -----------------------------
-def pathsToCoordinates(G, paths, weight="weight"):
+def findClosestNode(y, x, G, transformer=None):
+    """
+    Find the graph node id closest to the given (lat, lon).
+    
+    Parameters:
+    - y: latitude
+    - x: longitude
+    - G: networkx graph
+    - transformer: optional transformer to convert coordinates before searching
+    
+    Returns:
+    - node id
+    """
+    if transformer:
+        x, y = transformer.transform(x, y)
+    return ox.distance.nearest_nodes(G, x, y)
+
+
+def findClosestNodeWithDistance(y, x, G, transformer=None):
+    """
+    Find the closest node and its Euclidean distance (in meters, approximated).
+    
+    Returns:
+    - (node_id, distance_in_meters)
+    """
+    node = findClosestNode(y, x, G, transformer)
+    # Get node coordinates
+    node_y = G.nodes[node]['y']
+    node_x = G.nodes[node]['x']
+    # Approximate distance using haversine formula (simple for small distances)
+    lat1, lon1 = y, x
+    lat2, lon2 = node_y, node_x
+    R = 6371000  # Earth radius in meters
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = math.sin(dlat/2)**2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon/2)**2
+    dist = R * 2 * math.atan2(math.sqrt(a), math.sqrt(1-a))
+    return node, dist
+
+
+def get_node_coordinates(G, node_id):
+    """
+    Return (lat, lon) for a given node.
+    """
+    return (G.nodes[node_id]['y'], G.nodes[node_id]['x'])
+
+
+def updateGraphWeights(G, distance_weight, alpha):
+    """
+    Update the graph weights for each edge to enable wheelchair navigation.
+
+    For every directed edge, the weight is computed as:
+
+        normalized_slope = min(slope / MAX_SLOPE, 1.0)
+        weight = length * distance_weight + length * alpha * normalized_slope
+
+    Slope is normalized against MAX_SLOPE (the steepest slope allowed in the
+    graph at all, since steeper edges are already removed by GraphHolder).
+    This means `alpha` directly controls how many EXTRA multiples of an
+    edge's flat distance-cost get added for the steepest allowed edge:
+
+        alpha = 0.0  -> pure distance, slope ignored
+        alpha = 1.0  -> a maximally steep edge costs 2x its flat length
+        alpha = 2.0  -> a maximally steep edge costs 3x its flat length
+
+    The old formula (slope * alpha * length, unnormalized) made slope's
+    contribution negligible (at most ~2% of length even with alpha=0.25),
+    since slope values are small fractions (e.g. <= 0.0833). That meant
+    Dijkstra effectively always picked the same route as pure shortest-path,
+    regardless of alpha. Normalizing fixes that.
+
+    The computed weight is stored in the edge attribute 'weight', which is used
+    by Dijkstra's algorithm.
+
+    :param G: networkx graph (MultiDiGraph) that already contains 'length' and 'slope'
+              attributes on each edge.
+    :param distance_weight: float, weight factor for pure distance (>=0)
+    :param alpha: float, penalty factor for uphill slope (>=0)
+    """
+    for u, v, k, data in G.edges(keys=True, data=True):
+        length = data.get('length', 0.0)
+        slope = data.get('slope', 0.0)
+
+        # Normalize slope against the max allowed slope, clamp to [0, 1]
+        normalized_slope = min(max(slope / MAX_SLOPE, 0.0), 1.0)
+
+        weight = (length * distance_weight) + (length * alpha * normalized_slope)
+        data['weight'] = weight
+
+
+def pathsToCoordinates(G, paths, weight):
+    """
+    Convert paths to format expected by frontend.
+
+    Walking:
+        length = distance
+        weight = 0
+
+    Wheelchair:
+        length = distance
+        weight = weighted cost (distance + slope penalty)
+    """
+
     returnList = []
 
-    for idx, path in enumerate(paths):
+    for path in paths:
 
         totalWeight = 0.0
         totalLength = 0.0
 
+
         for u, v in zip(path[:-1], path[1:]):
+
+            # Handle parallel edges
             edge_data = G.get_edge_data(u, v)
+
             if not edge_data:
                 continue
 
-            # FIX 1: safer edge selection (prevents missing weights bug)
+
             key = list(edge_data.keys())[0]
-            data = edge_data[key]
 
-            totalWeight += data.get(weight, 0.0)
-            totalLength += data.get("length", 0.0)
+            edge = edge_data[key]
 
-        coords = []
+
+            # Always calculate physical distance
+            totalLength += edge.get(
+                "length",
+                0.0
+            )
+
+
+            # -----------------------------
+            # COST CALCULATION
+            # -----------------------------
+
+            if weight == "weight":
+
+                # Wheelchair mode
+                totalWeight += edge.get(
+                    "weight",
+                    edge.get("length", 0.0)
+                )
+
+            else:
+
+                # Walking mode
+                totalWeight += 0.0
+
+
+
+        # Convert coordinates
+        pathCoordinates = []
 
         for node in path:
-            # FIX 2: correct order (NO LOGIC CHANGE, ONLY SAFETY)
-            x, y = latlontoxy.transform(
-                G.nodes[node]["x"],
-                G.nodes[node]["y"]
-            )
-            coords.append((x, y))
 
-        returnList.append({
-            "type": "shortest" if idx == 0 else f"alternative_{idx}",
-            "path": coords,
-            "length": round(totalLength, 2),
-            "weight": round(totalWeight, 2)
-        })
+            x, y = latlontoxy.transform(
+                G.nodes[node]['x'],
+                G.nodes[node]['y']
+            )
+
+            pathCoordinates.append(
+                (x, y)
+            )
+
+
+        returnList.append(
+            {
+                "path": pathCoordinates,
+                "length":
+                    f"length: {round(totalLength)} m, "
+                    f"weight: {round(totalWeight)}"
+            }
+        )
+
 
     return returnList
-
-
-# -----------------------------
-# SHORTEST PATH
-# -----------------------------
-def _shortest_path(graph, lat1, lon1, lat2, lon2, weight="weight"):
-
-    try:
-        source = findClosestNode(lat1, lon1, graph)
-        target = findClosestNode(lat2, lon2, graph)
-
-        print(f"[DEBUG] Source node: {source}")
-        print(f"[DEBUG] Target node: {target}")
-
-        if not nx.has_path(graph, source, target):
-            print("[ERROR] No path exists")
-            return []
-
-        path = nx.dijkstra_path(graph, source, target, weight=weight)
-
-        return pathsToCoordinates(graph, [path], weight)
-
-    except Exception as e:
-        print(f"[ERROR] shortest_path failed: {e}")
-        return []
-
-
-# -----------------------------
-# ALTERNATIVE PATHS
-# -----------------------------
-def _alternative_paths(
-    graph,
-    lat1,
-    lon1,
-    lat2,
-    lon2,
-    weight="weight",
-    via_path_cutoff=1.6,
-    max_alternatives=3
-):
-
-    try:
-        source = findClosestNode(lat1, lon1, graph)
-        target = findClosestNode(lat2, lon2, graph)
-
-        if not nx.has_path(graph, source, target):
-            print("[WARN] No path exists")
-            return []
-
-        sp_nodes = nx.dijkstra_path(graph, source, target, weight=weight)
-        sp_length = nx.dijkstra_path_length(graph, source, target, weight=weight)
-
-        sp_set = set(sp_nodes)
-        candidates = []
-
-        nodes_to_try = list(sp_nodes)
-
-        for n in sp_nodes:
-            for nb in graph.neighbors(n):
-                if nb not in nodes_to_try:
-                    nodes_to_try.append(nb)
-
-        # FIX 3: avoid empty crash + stabilise frontend
-        nodes_to_try = list(dict.fromkeys(nodes_to_try))[:800]
-
-        for node in nodes_to_try:
-
-            if node in sp_set or node in (source, target):
-                continue
-
-            try:
-                path_a = nx.dijkstra_path(graph, source, node, weight=weight)
-                path_b = nx.dijkstra_path(graph, node, target, weight=weight)
-
-                full_path = path_a + path_b[1:]
-
-                if len(full_path) < 2:
-                    continue
-
-                total_length = 0.0
-
-                for u, v in zip(full_path[:-1], full_path[1:]):
-                    edge_data = graph.get_edge_data(u, v)
-                    if edge_data:
-                        key = list(edge_data.keys())[0]
-                        total_length += edge_data[key].get("length", 0.0)
-
-                stretch = total_length / sp_length
-
-                # FIX 4: keep your logic but prevent identical duplicates dominating UI
-                if stretch > via_path_cutoff * 1.4:
-                    continue
-
-                overlap = len(set(full_path) & sp_set)
-                overlap_ratio = overlap / len(sp_set)
-
-                if overlap_ratio > 0.98:
-                    continue
-
-                candidates.append((full_path, total_length, stretch, overlap))
-
-            except nx.NetworkXNoPath:
-                continue
-
-        candidates.sort(key=lambda x: (x[2], x[3]))
-
-        best_paths = [c[0] for c in candidates[:max_alternatives]]
-
-        if not best_paths:
-            return pathsToCoordinates(graph, [sp_nodes], weight)
-
-        return pathsToCoordinates(graph, best_paths, weight)
-
-    except Exception as e:
-        print(f"[ERROR] alternative path failed: {e}")
-        return []
-
-
-# -----------------------------
-# OPTIONAL: GRAPH WEIGHT UPDATE
-# -----------------------------
-def updateGraphWeights(G, distance_weight, alpha):
-    for u, v, k, d in G.edges(keys=True, data=True):
-
-        length = d.get("length", 1.0)
-        slope = d.get("slope", 0.0)
-
-        w = (length * distance_weight) + (slope * alpha * length)
-
-        # FIX 5: ensures frontend always receives valid numeric weights
-        d["weight"] = 0.0 if np.isnan(w) else float(w)

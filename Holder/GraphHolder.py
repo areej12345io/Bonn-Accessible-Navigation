@@ -3,144 +3,163 @@ import networkx as nx
 import numpy as np
 import os
 import pickle
-
+import rasterio
 
 class GraphHolder:
     _graph = None
 
     @classmethod
     def get_graph(cls):
-        """Load graph from disk or build it once."""
+        """Return the graph (load from disk if available, otherwise prepare and save)."""
         if cls._graph is None:
-
             pickle_file = "bonn_wheelchair_graph.pkl"
-
             if os.path.exists(pickle_file):
                 print(f"Loading saved graph from {pickle_file}")
-                with open(pickle_file, "rb") as f:
+                with open(pickle_file, 'rb') as f:
                     cls._graph = pickle.load(f)
-
             else:
                 print("No saved graph found. Preparing new graph...")
-
-                dem_path = r"C:\Users\Admin\Documents\lectures\LBS\location_based_project\student_code\LBSProject\Data\dgm_Bonn.tif"
-
-                cls._graph = cls.__prepare_graph("Bonn, Germany", dem_path)
-
-                with open(pickle_file, "wb") as f:
+                # Use the correct DEM file that returned valid elevations in test.py
+                dem_path = r"C:\Users\Admin\Documents\lectures\LBS\location_based_project\student_code\LBSProject\Data\dgm1_onn.tif"
+                cls._graph = cls.__prepareGraph("Bonn, Germany", dem_path)
+                with open(pickle_file, 'wb') as f:
                     pickle.dump(cls._graph, f)
-
                 print(f"Graph saved to {pickle_file}")
-
         return cls._graph
 
+    
+    # ==========================================
+    # ADD THIS FUNCTION HERE
+    # ==========================================
 
     @classmethod
-    def __prepare_graph(cls, city_name, dem_path):
+    def get_wheelchair_graph(cls):
+        """
+        Return wheelchair accessible graph.
 
-        print(f"Preparing graph for {city_name}")
-        print(f"Using DEM: {dem_path}")
+        The loaded graph is already wheelchair prepared:
+        - steps removed
+        - slopes calculated
+        - steep edges removed
 
-        # -----------------------------
-        # 1. Download graph
-        # -----------------------------
+        Therefore return the same graph.
+        """
+
+        return cls.get_graph()
+
+    @classmethod
+    def __prepareGraph(cls, cityName, DEMPath):
+        """
+        This method is used to prepare the graph and save it.
+        """
+        print(f"Preparing graph for {cityName} using DEM {DEMPath}")
+
+        # 1. Download graph (simplify=False)
         custom_filter = '["highway"~"footway|path|pedestrian|track|residential"]'
-
         G = ox.graph_from_place(
-            city_name,
+            cityName,   # use the parameter, not hardcoded
             network_type="walk",
             custom_filter=custom_filter,
             simplify=False
         )
+        print(f"Initial graph (EPSG:4326): {len(G.nodes)} nodes, {len(G.edges)} edges")
 
-        print(f"Initial graph: {len(G.nodes)} nodes, {len(G.edges)} edges")
+        # 1. Download graph (EPSG:4326 lat/lon) with a suitable filter
+        place = "Bonn, Germany"
+        custom_filter = '["highway"~"footway|path|pedestrian|track|residential"]'
+        G = ox.graph_from_place(
+            place,
+            network_type="walk",
+            custom_filter=custom_filter,
+            simplify=False
+        )
+        print(f"Initial graph (EPSG:4326): {len(G.nodes)} nodes, {len(G.edges)} edges")
 
-        # -----------------------------
-        # 2. Remove stairs ONLY
-        # -----------------------------
-        G.remove_edges_from([
-            (u, v, k)
-            for u, v, k, d in G.edges(keys=True, data=True)
-            if d.get("highway") == "steps"
-        ])
+        # 2. Remove any edges that are 'steps'
+        edges_to_remove = []
+        for u, v, k, data in G.edges(keys=True, data=True):
+            if data.get("highway") == "steps":
+                edges_to_remove.append((u, v, k))
+        G.remove_edges_from(edges_to_remove)
+        print(f"Removed {len(edges_to_remove)} step edges.")
 
-        print("Removed step edges")
+        # 3. Add elevation data from DEM
+        # Use the DEM file that worked in test.py (dgm1_05314000_Bonn.tif)
+        dem_path = r"C:\Users\Admin\Documents\lectures\LBS\location_based_project\student_code\LBSProject\Data\dgm_Bonn.tif"
+        abs_path = os.path.abspath(dem_path)
+        print(f"Looking for DEM at: {abs_path}")
+        print(f"File exists: {os.path.exists(abs_path)}")
 
-        # -----------------------------
-        # 3. Elevation + slope
-        # -----------------------------
         if os.path.exists(dem_path):
-
             try:
-                G = ox.elevation.add_node_elevations_raster(G, dem_path)
-                G = ox.elevation.add_edge_grades(G, add_absolute=True)
+                # Read DEM CRS dynamically
+                with rasterio.open(dem_path) as src:
+                    dem_crs = src.crs
+                print(f"DEM CRS: {dem_crs}")
 
-                for u, v, k, d in G.edges(keys=True, data=True):
-                    slope = d.get("grade_abs", 0.0)
+                # Project graph to DEM's CRS
+                G_proj = ox.project_graph(G, to_crs=dem_crs)
+                print(f"Graph projected to {dem_crs}")
 
-                    if slope is None or (isinstance(slope, float) and np.isnan(slope)):
-                        slope = 0.0
+                # Add elevations and grades in projected CRS
+                G_proj = ox.elevation.add_node_elevations_raster(G_proj, dem_path)
+                print("Elevation data added to nodes.")
+                G_proj = ox.elevation.add_edge_grades(G_proj, add_absolute=True)
+                print("Edge grades (slopes) calculated.")
 
-                    d["slope"] = float(slope)
+                # Replace any NaN grade with 0.0 and store slope
+                for u, v, k, data in G_proj.edges(keys=True, data=True):
+                    grade = data.get("grade_abs", 0.0)
+                    if np.isnan(grade):
+                        grade = 0.0
+                    data["slope"] = grade
 
-                print("Elevation + slope added successfully")
+                # Debug: print node elevations (optional, for verification)
+                nodes_sample = list(G_proj.nodes())[:5]
+                for n in nodes_sample:
+                    elev = G_proj.nodes[n].get('elevation')
+                    print(f"Node {n} elevation: {elev}")
+
+                # Project back to EPSG:4326 (lat/lon) so that nearest node lookup works
+                G = ox.project_graph(G_proj, to_crs='EPSG:4326')
+                print("Graph reprojected back to EPSG:4326 (lat/lon).")
+
+                # Restore slope attribute after reprojection
+                for u, v, k, data in G.edges(keys=True, data=True):
+                    grade = data.get("grade_abs", 0.0)
+                    if np.isnan(grade):
+                        grade = 0.0
+                    data["slope"] = grade
+
+                # Debug: print sample slopes
+                sample_edges = list(G.edges(keys=True, data=True))[:3]
+                print("Sample slopes after reprojection:")
+                for u, v, k, d in sample_edges:
+                    print(f"  {d.get('slope', 'MISSING')}")
 
             except Exception as e:
-                print(f"[WARN] DEM processing failed: {e}")
-
-                for u, v, k, d in G.edges(keys=True, data=True):
-                    d["slope"] = 0.0
-
+                print(f"Error adding elevation: {e}. Slopes will be set to 0.")
+                for u, v, k, data in G.edges(keys=True, data=True):
+                    data["slope"] = 0.0
         else:
-            print("[WARN] DEM missing, slope=0")
+            print(f"DEM file not found at {dem_path}. Slopes will be set to 0.")
+            for u, v, k, data in G.edges(keys=True, data=True):
+                data["slope"] = 0.0
 
-            for u, v, k, d in G.edges(keys=True, data=True):
-                d["slope"] = 0.0
+        # 4. Enforce feasible inclination constraint (max slope for wheelchair)
+        MAX_SLOPE = 0.0833  # 8.33% (ADA standard 1:12)
+        steep_edges = []
+        for u, v, k, data in G.edges(keys=True, data=True):
+            grade = data.get("slope", 0.0)
+            if grade > MAX_SLOPE:
+                steep_edges.append((u, v, k))
+        G.remove_edges_from(steep_edges)
+        print(f"Removed {len(steep_edges)} edges steeper than {MAX_SLOPE*100}%.")
 
-        # -----------------------------
-        # 4. COST FUNCTION (WHEELCHAIR)
-        # -----------------------------
-        MAX_SLOPE = 0.0833  # 8.33%
-
-        for u, v, k, d in G.edges(keys=True, data=True):
-
-            length = d.get("length", 1.0)
-            slope = d.get("slope", 0.0)
-
-            penalty = 1.0 + (8.0 * slope)
-
-            d["weight"] = length * penalty
-            d["is_steep"] = slope > MAX_SLOPE
-
-        print("Edge weights computed (slope-based cost model)")
-
-        # -----------------------------
-        # 5. Remove isolated nodes
-        # -----------------------------
+        # 5. Remove isolated nodes (nodes with no edges)
         isolated = list(nx.isolates(G))
         G.remove_nodes_from(isolated)
-
-        print(f"Removed isolated nodes: {len(isolated)}")
-
-        # -----------------------------
-        # 6. KEEP ONLY LARGEST COMPONENT
-        # -----------------------------
-        try:
-            G_undirected = G.to_undirected()
-
-            largest_cc = max(nx.connected_components(G_undirected), key=len)
-            G = G.subgraph(largest_cc).copy()
-
-            print("Largest connected component extracted")
-            print(f"Final graph: {len(G.nodes)} nodes, {len(G.edges)} edges")
-
-        except Exception as e:
-            print("[WARN] Connectivity filtering failed:", e)
-
-        # -----------------------------
-        # 7. FINAL SAFETY CHECK
-        # -----------------------------
-        if len(G.edges) == 0:
-            raise Exception("Graph is empty after processing!")
+        print(f"Removed {len(isolated)} isolated nodes.")
+        print(f"Final graph (EPSG:4326): {len(G.nodes)} nodes, {len(G.edges)} edges")
 
         return G

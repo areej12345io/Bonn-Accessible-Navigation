@@ -4,3 +4,5 @@ numpy
 fastapi
 pydantic
 pyproj
+rasterio
+uvicorn
