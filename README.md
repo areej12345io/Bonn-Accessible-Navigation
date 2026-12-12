@@ -382,14 +382,3 @@ Geospatial Engineering · GIS · Remote Sensing · Spatial Data Science · Locat
 
 ---
 
-## 🎓 Academic Context
-
-Developed as part of the **Location-Based Services (LBS)** project at the University of Bonn, Germany.
-
-The project demonstrates the integration of geospatial datasets, graph-based road-network modelling, and software development for an accessibility-focused navigation application.
-
----
-
-<p align="center">
-  <b>Building geospatial applications for more accessible and intelligent mobility.</b>
-</p>
